@@ -4,64 +4,53 @@ import nltk
 import requests
 from nltk.corpus import words
 from bs4 import BeautifulSoup
+from nltk.corpus import brown
 
-# nltk.download('stopwords')
-# nltk.download("names")
-# nltk.download("punkt")
-# nltk.download("averaged_perceptron_tagger")
-# nltk.download("maxent_ne_chunker")
-# nltk.download("words")
+# nltk.download('brown')
 
-porter = PorterStemmer()
-lancaster = LancasterStemmer()
 
 def read_file_and_tokenize(path: str) -> list:
     with open(path, "r") as f:
         raw_text = f.read()
         f.close()
-    token_text = tokenize_text(raw_text)
+    token_text = nltk.word_tokenize(raw_text)
     return token_text
-
-def tokenize_text(text: str) -> list:
-    pattern = r"""
-        \d{1,2}[/-]\d{1,2}[/-]\d{2,4}   
-        | [A-Z][a-z]+(?:\s[A-Z][a-z]+)* 
-        | \w+                           
-        | [.,!?;:]                      
-    """
-    tokens = nltk.regexp_tokenize(text, pattern, flags=nltk.re.VERBOSE)
-    return tokens
-
-def stem_tokens(tokens: list) -> tuple[list, list]:
-    porter_stem = [porter.stem(token) for token in tokens]
-    lancaster_stem = [lancaster.stem(token) for token in tokens]
-    return porter_stem, lancaster_stem
-
-
-def get_list_words_from_url(url: str):
-
-    response = requests.get(url)
-    response.raise_for_status()
-    soap = BeautifulSoup(response.text, "html.parser")
-    text = soap.get_text(separator=" ")
-    pattern = r"\w+"
-    tokens = nltk.regexp_tokenize(text, pattern)
-
-    return [token for token in tokens if token.lower() not in words.words()]
 
 
 def main():
-    tokens = read_file_and_tokenize("./comparative_sentences/labeledSentences.txt")
-    print(nltk.Text(tokens))
-    porter_tokens, lancaster_tokens = stem_tokens(tokens)
-    print(tokens[:10])
-    print(porter_tokens[:10])
-    print(lancaster_tokens[:10])
-    url = "https://www.nltk.org/"
+    # tokens = read_file_and_tokenize("./comparative_sentences/labeledSentences.txt")
+    tagged_sents = brown.tagged_sents(categories='romance')
 
-    list_url_words = get_list_words_from_url(url=url)
+    size = int(len(tagged_sents) * 0.9)
+    train_sents = tagged_sents[:size]
+    test_sents = tagged_sents[size:]
 
-    print(list_url_words)
+    default_tagger = nltk.DefaultTagger('NN')
+    unigram_tagger = nltk.UnigramTagger(train_sents)
+    bigram_tagger = nltk.BigramTagger(train_sents)
+    trigram_tagger = nltk.TrigramTagger(train_sents)
+
+    print(f"Default Tagger: {default_tagger.accuracy(test_sents) * 100:.4f}%")
+    print(f"Unigram Tagger: {unigram_tagger.accuracy(test_sents) * 100:.4f}%")
+    print(f"Bigram Tagger: {bigram_tagger.accuracy(test_sents) * 100:.4f}%")
+    print(f"Trigram Tagger: {trigram_tagger.accuracy(test_sents) * 100:.4f}%")
+
+    t1 = nltk.UnigramTagger(train_sents, backoff=default_tagger)
+    t2 = nltk.BigramTagger(train_sents, backoff=t1)
+    t3 = nltk.TrigramTagger(train_sents, backoff=t2)
+    accuracy_t0 = default_tagger.accuracy(test_sents)
+    accuracy_t1 = t1.accuracy(test_sents)
+    accuracy_t2 = t2.accuracy(test_sents)
+    accuracy_t3 = t3.accuracy(test_sents)
+
+    print("\n----------------------\n")
+    print(f"Default (Baseline): {accuracy_t0 * 100:.4f}%")
+    print(f"Unigram (+backoff): {accuracy_t1 * 100:.4f}%")
+    print(f"Bigram (+backoff): {accuracy_t2 * 100:.4f}%")
+    print(f"Trigram (+backoff): {accuracy_t3 * 100:.4f}%")
+
+
+
 
 
 if __name__ == "__main__":
