@@ -1,75 +1,126 @@
-import nltk
-from nltk.corpus import treebank
-from nltk.tokenize import sent_tokenize, word_tokenize
+import spacy
 
-# nltk.download("punkt_tab")
-# nltk.download("treebank")
-# nltk.download("maxent_ne_chunker")
-# nltk.download("words")
+nlp = spacy.load("en_core_web_sm")
 
 
-def read_file_and_tokenize(path: str) -> list:
-    with open(path, "r") as f:
-        raw_text = f.read()
+def preprocess_text(text: str):
+    print("\n--- Sentence segmentation & tokenization ---")
 
-    sentences = sent_tokenize(raw_text)
-    tokenized = [word_tokenize(sent) for sent in sentences]
+    doc = nlp(text)
 
-    return tokenized
+    sentences = list(doc.sents)
+    processed_sentences = []
+
+    for sent in sentences:
+        tokens = [
+            token.lemma_.lower()
+            for token in sent
+            if not token.is_stop and not token.is_punct
+        ]
+        processed_sentences.append(tokens)
+
+    print("\nSentences:")
+    for s in sentences:
+        print(s)
+
+    print("\nFiltered tokens:")
+    for t in processed_sentences:
+        print(t)
+
+    return sentences, processed_sentences
 
 
-def tokenize_treebank():
-    print("\n--- Tokenization & Sentence Splitting ---")
+def get_question_type(question: str):
+    q = question.lower()
 
-    raw_sent = " ".join([word for word, tag in treebank.tagged_sents()[0]])
+    if "who" in q:
+        return "PERSON_OR_ORG"
+    elif "when" in q:
+        return "DATE_TIME"
+    elif "where" in q:
+        return "LOCATION"
+    else:
+        return "UNKNOWN"
 
-    sentences = sent_tokenize(raw_sent)
-    tokens = [word_tokenize(s) for s in sentences]
 
-    print("Sentences:", sentences)
-    print("Tokens:", tokens)
+def find_relevant_sentence(question_tokens, sentences, processed_sentences):
+    best_score = 0
+    best_index = 0
+
+    for i, sent_tokens in enumerate(processed_sentences):
+        score = len(set(question_tokens) & set(sent_tokens))
+
+        if score > best_score:
+            best_score = score
+            best_index = i
+
+    return sentences[best_index]
 
 
-def task() -> None:
-    print("\n--- POS Tagging ---")
+def extract_answer(sentence, q_type):
+    doc = nlp(sentence.text)
 
-    tagged_sents = treebank.tagged_sents()
+    for ent in doc.ents:
+        if q_type == "PERSON_OR_ORG" and ent.label_ in ["PERSON", "ORG"]:
+            return ent.text
 
-    train_data = tagged_sents[:3000]
-    test_data = tagged_sents[3000:]
+        if q_type == "DATE_TIME" and ent.label_ in ["DATE", "TIME"]:
+            return ent.text
 
-    # Unigram
-    unigram_tagger = nltk.UnigramTagger(train_data)
-    unigram_acc = unigram_tagger.evaluate(test_data)
+        if q_type == "LOCATION" and ent.label_ in ["GPE", "LOC"]:
+            return ent.text
 
-    # Bigram
-    bigram_tagger = nltk.BigramTagger(train_data, backoff=unigram_tagger)
-    bigram_acc = bigram_tagger.evaluate(test_data)
+    return "No answer found"
 
-    print(f"Bigram accuracy: {(bigram_acc * 100):.2f}%")
-    print(f"Unigram accuracy: {(unigram_acc * 100):.2f}%")
 
-    print("\n--- NER ---")
+def answer_question(question, sentences, processed_sentences):
+    print("\n--- Question ---")
+    print(question)
 
-    sentence = test_data[0]
+    q_doc = nlp(question)
 
-    ne_tree = nltk.ne_chunk(sentence)
-    ne_tree.pretty_print()
+    question_tokens = [
+        token.lemma_.lower()
+        for token in q_doc
+        if not token.is_stop and not token.is_punct
+    ]
 
-    print("\nNamed Entities:")
-    for subtree in ne_tree:
-        if hasattr(subtree, "label"):
-            entity = " ".join([word for word, tag in subtree])
-            print(subtree.label(), ":", entity)
+    print("Tokens:", question_tokens)
 
-    print("\n--- NER Analysis ---")
-    print("Sentence:", " ".join([word for word, tag in sentence]))
+    q_type = get_question_type(question)
+    print("Question type:", q_type)
 
-    tokenize_treebank()
+    relevant_sentence = find_relevant_sentence(
+        question_tokens, sentences, processed_sentences
+    )
+
+    print("Relevant sentence:", relevant_sentence)
+
+    answer = extract_answer(relevant_sentence, q_type)
+
+    return answer
 
 
 def main():
-    task()
+    text = """
+    Barack Obama was born in Hawaii.
+    He became President of the United States in 2009.
+    Microsoft was founded by Bill Gates in 1975.
+    Apple is headquartered in Cupertino.
+    """
+
+    sentences, processed_sentences = preprocess_text(text)
+
+    questions = [
+        "Who founded Microsoft?",
+        "When was Microsoft founded?",
+        "Where was Barack Obama born?",
+        "Who is the president?",
+    ]
+
+    for q in questions:
+        ans = answer_question(q, sentences, processed_sentences)
+        print("Answer:", ans)
 
 
 if __name__ == "__main__":
