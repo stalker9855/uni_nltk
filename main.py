@@ -1,49 +1,75 @@
 import nltk
-from nltk.corpus import conll2000, treebank
-from nltk.draw import TreeWidget
-from nltk.draw.util import CanvasFrame
+from nltk.corpus import treebank
+from nltk.tokenize import sent_tokenize, word_tokenize
 
-nltk.download("conll2000")
+# nltk.download("punkt_tab")
+# nltk.download("treebank")
+# nltk.download("maxent_ne_chunker")
+# nltk.download("words")
 
 
 def read_file_and_tokenize(path: str) -> list:
     with open(path, "r") as f:
         raw_text = f.read()
-        f.close()
-    token_text = nltk.word_tokenize(raw_text)
-    return token_text
+
+    sentences = sent_tokenize(raw_text)
+    tokenized = [word_tokenize(sent) for sent in sentences]
+
+    return tokenized
 
 
-def evaluate_chunker(grammar, test_data):
-    cp = nltk.RegexpParser(grammar)
-    accuracy = cp.accuracy(test_data)
-    print(f"\n--- Results ---")
-    print(accuracy)
+def tokenize_treebank():
+    print("\n--- Tokenization & Sentence Splitting ---")
+
+    raw_sent = " ".join([word for word, tag in treebank.tagged_sents()[0]])
+
+    sentences = sent_tokenize(raw_sent)
+    tokens = [word_tokenize(s) for s in sentences]
+
+    print("Sentences:", sentences)
+    print("Tokens:", tokens)
 
 
-def chunker() -> None:
-    train_data = conll2000.chunked_sents("train.txt")[:3000]
-    test_data = conll2000.chunked_sents("test.txt")
+def task() -> None:
+    print("\n--- POS Tagging ---")
 
-    sentence = conll2000.sents()[5]
-    tagged_sentence = nltk.pos_tag(sentence)
-    # grammar = r"""
-    # NP: {<DT>?<JJ>*<NN.*>+}
-    #     {<NP><IN><NP>}
-    # """
-    grammar = r"""
-                NP: {<DT>?<JJ>*<NN.*>+<IN>?<NN.*>*}  
-                    }<VB.*|IN>{
-                """
-    chunk_parser = nltk.RegexpParser(grammar)
-    chunk_tree = chunk_parser.parse(tagged_sentence)
-    chunk_tree.pretty_print()
+    tagged_sents = treebank.tagged_sents()
 
-    evaluate_chunker(grammar, test_data)
+    train_data = tagged_sents[:3000]
+    test_data = tagged_sents[3000:]
+
+    # Unigram
+    unigram_tagger = nltk.UnigramTagger(train_data)
+    unigram_acc = unigram_tagger.evaluate(test_data)
+
+    # Bigram
+    bigram_tagger = nltk.BigramTagger(train_data, backoff=unigram_tagger)
+    bigram_acc = bigram_tagger.evaluate(test_data)
+
+    print(f"Bigram accuracy: {(bigram_acc * 100):.2f}%")
+    print(f"Unigram accuracy: {(unigram_acc * 100):.2f}%")
+
+    print("\n--- NER ---")
+
+    sentence = test_data[0]
+
+    ne_tree = nltk.ne_chunk(sentence)
+    ne_tree.pretty_print()
+
+    print("\nNamed Entities:")
+    for subtree in ne_tree:
+        if hasattr(subtree, "label"):
+            entity = " ".join([word for word, tag in subtree])
+            print(subtree.label(), ":", entity)
+
+    print("\n--- NER Analysis ---")
+    print("Sentence:", " ".join([word for word, tag in sentence]))
+
+    tokenize_treebank()
 
 
 def main():
-    chunker()
+    task()
 
 
 if __name__ == "__main__":
