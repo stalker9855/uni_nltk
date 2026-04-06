@@ -1,110 +1,89 @@
-import gensim.downloader as api
-import numpy as np
-from gensim.models import FastText
-from gensim.models.doc2vec import Doc2Vec, TaggedDocument
-from sklearn.metrics.pairwise import cosine_similarity
+import pandas as pd
+from sklearn.ensemble import ExtraTreesClassifier, VotingClassifier
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics import accuracy_score, precision_recall_fscore_support
+from sklearn.model_selection import train_test_split
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.svm import SVC
 
-import nltk
-from nltk.corpus import reuters
+data = {
+    "text": [
+        "Цей продукт чудовий, я дуже задоволений",
+        "Жахлива якість, нікому не раджу",
+        "Все працює добре, рекомендую",
+        "Марна трата грошей і часу",
+        "Швидка доставка та гарний сервіс",
+        "Продукт прийшов пошкодженим",
+        "Найкращий вибір за свої гроші",
+        "Не працює як слід, розчарований",
+        "Якість на висоті, куплю ще",
+        "Дуже поганий досвід використання",
+        "Перевершило всі очікування",
+        "Гроші на вітер, товар зламався",
+        "Чудовий магазин і персонал",
+        "Довго чекав, а прислали не те",
+        "Ідеально підходить для моїх потреб",
+        "Жахливий запах і колір",
+        "Все супер, дякую за якість",
+        "Нікому не раджу цей магазин",
+        "Дуже задоволений покупкою",
+        "Товар не відповідає опису",
+    ],
+    "label": [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
+}
 
-glove_model = api.load("glove-wiki-gigaword-100")
-# nltk.download('reuters')
-# nltk.download('punkt')
+df = pd.DataFrame(data)
 
-print("Розмір словника:", len(glove_model.index_to_key))
-print("Розмір вектора:", glove_model.vector_size)
-
-
-word_pairs = [
-    ("king", "queen"),
-    ("car", "vehicle"),
-    ("computer", "laptop"),
-    ("dog", "cat"),
-    ("apple", "fruit"),
-]
-
-for w1, w2 in word_pairs:
-    similarity = glove_model.similarity(w1, w2)
-    print(f"{w1} - {w2}: {similarity:.4f}")
-
-
-target_words = ["king", "computer", "music"]
-
-for word in target_words:
-    print(f"\nНайближчі слова до '{word}':")
-    similar_words = glove_model.most_similar(word, topn=5)
-
-    for similar_word, score in similar_words:
-        print(f"{similar_word}: {score:.4f}")
-
-
-sentences = [
-    ["cat", "is", "an", "animal"],
-    ["dog", "is", "a", "pet"],
-    ["car", "is", "a", "vehicle"],
-    ["bus", "is", "a", "vehicle"],
-    ["computer", "works", "with", "data"],
-    ["laptop", "is", "a", "computer"],
-]
-
-
-model = FastText(
-    sentences=sentences,
-    vector_size=100,
-    window=3,
-    min_count=1,
-    workers=4,
-    sg=1,
-    min_n=3,
-    max_n=6,
-    epochs=20,
+X_train, X_test, y_train, y_test = train_test_split(
+    df["text"], df["label"], test_size=0.3, random_state=42, stratify=df["label"]
 )
 
-print("Computer:", model.wv.most_similar("computer", topn=5))
-print("Computer:", model.wv.similarity("computer", "computers"))
-print("Dog:", model.wv.similarity("dog", "doggy"))
+vectorizer = TfidfVectorizer()
+X_train_tfidf = vectorizer.fit_transform(X_train)
+X_test_tfidf = vectorizer.transform(X_test)
 
+models = {
+    "Multinomial Naive Bayes": MultinomialNB(),
+    "Support Vector Machines": SVC(kernel="linear", probability=True),
+    "Extra Trees": ExtraTreesClassifier(n_estimators=100, random_state=42),
+}
 
-file_ids = reuters.fileids()[:50]
+results = []
 
-documents = []
+for name, model in models.items():
+    model.fit(X_train_tfidf, y_train)
+    y_pred = model.predict(X_test_tfidf)
 
-for i, file_id in enumerate(file_ids):
-    words = reuters.words(file_id)
-    documents.append(TaggedDocument(words=list(words), tags=[str(i)]))
+    acc = accuracy_score(y_test, y_pred)
+    prec, rec, f1, _ = precision_recall_fscore_support(
+        y_test, y_pred, average="binary", zero_division=0
+    )
 
-print("Кількість документів:", len(documents))
+    results.append(
+        {
+            "Model": name,
+            "Accuracy": round(acc, 4),
+            "Precision": round(prec, 4),
+            "Recall": round(rec, 4),
+            "F1-score": round(f1, 4),
+        }
+    )
 
-model = Doc2Vec(documents, vector_size=100, window=5, min_count=2, workers=4, epochs=40)
+df_results = pd.DataFrame(results)
+print("Results:")
+print(df_results.to_string(index=False))
 
-print("Розмір вектора документа:", model.vector_size)
+voting_clf = VotingClassifier(
+    estimators=[
+        ("mnb", models["Multinomial Naive Bayes"]),
+        ("svm", models["Support Vector Machines"]),
+        ("et", models["Extra Trees"]),
+    ],
+    voting="soft",
+)
 
-doc_vectors = []
+voting_clf.fit(X_train_tfidf, y_train)
+voting_pred = voting_clf.predict(X_test_tfidf)
+voting_acc = accuracy_score(y_test, voting_pred)
 
-for i in range(len(documents)):
-    doc_vectors.append(model.dv[str(i)])
-
-doc_vectors = np.array(doc_vectors)
-
-print(doc_vectors.shape)
-
-doc1 = model.dv["0"].reshape(1, -1)
-doc2 = model.dv["1"].reshape(1, -1)
-
-similarity = cosine_similarity(doc1, doc2)[0][0]
-
-print(f"Подібність документів: {similarity:.4f}")
-
-similar_docs = model.dv.most_similar("0", topn=5)
-
-print("Найближчі документи до документа 0:")
-for doc_id, score in similar_docs:
-    print(f"Документ {doc_id}: {score:.4f}")
-
-new_text = "oil prices increase in international market".split()
-
-new_vector = model.infer_vector(new_text)
-
-similar_docs = model.dv.most_similar([new_vector], topn=3)
-
-print(similar_docs)
+print(f"\nModel's accuracy of VotingClassifier: {voting_acc:.4f}")
